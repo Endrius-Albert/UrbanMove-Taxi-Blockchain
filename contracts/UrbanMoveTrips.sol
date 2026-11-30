@@ -24,9 +24,17 @@ contract UrbanMoveTrips {
     event DriverVerified(address driver);
     event DriverSuspended(address driver);
     event TripRequested(uint tripId, address passenger, address driver, uint fare);
+    event TripAccepted(uint tripId, address driver);
+    event TripStarted(uint tripId);
+    event PaymentReleased(uint tripId, address driver, uint amount);
 
     modifier onlyCompany() {
         require(msg.sender == company, "Only UrbanMove can do this");
+        _;
+    }
+
+    modifier tripExists(uint tripId) {
+        require(tripId > 0 && tripId <= totalTrips, "Trip not found");
         _;
     }
 
@@ -62,5 +70,39 @@ contract UrbanMoveTrips {
 
     function escrowBalance() public view returns (uint) {
         return address(this).balance;
+    }
+
+    function acceptTrip(uint tripId) public tripExists(tripId) {
+        Trip storage trip = trips[tripId];
+        require(msg.sender == trip.driver, "Only the assigned driver can accept");
+        require(verifiedDrivers[msg.sender], "Driver is not verified");
+        require(trip.status == TripStatus.Requested, "Trip is not waiting for a driver");
+
+        trip.status = TripStatus.Accepted;
+        emit TripAccepted(tripId, msg.sender);
+    }
+
+    function startTrip(uint tripId) public tripExists(tripId) {
+        Trip storage trip = trips[tripId];
+        require(msg.sender == trip.driver, "Only the assigned driver can start");
+        require(trip.status == TripStatus.Accepted, "Trip must be accepted first");
+
+        trip.status = TripStatus.InProgress;
+        emit TripStarted(tripId);
+    }
+
+    function confirmArrival(uint tripId) public tripExists(tripId) {
+        Trip storage trip = trips[tripId];
+        require(msg.sender == trip.passenger, "Only the passenger can confirm arrival");
+        require(trip.status == TripStatus.InProgress, "Trip is not in progress");
+
+        trip.status = TripStatus.Finished;
+        sendPayment(trip.driver, trip.fare);
+        emit PaymentReleased(tripId, trip.driver, trip.fare);
+    }
+
+    function sendPayment(address to, uint amount) private {
+        (bool sent, ) = payable(to).call{value: amount}("");
+        require(sent, "Payment failed");
     }
 }
