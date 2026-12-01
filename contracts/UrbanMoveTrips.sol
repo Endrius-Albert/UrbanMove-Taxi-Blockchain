@@ -17,6 +17,7 @@ contract UrbanMoveTrips {
 
     address public company;
     uint public totalTrips;
+    uint public constant LATE_CANCEL_FEE = 10;
 
     mapping(uint => Trip) public trips;
     mapping(address => bool) public verifiedDrivers;
@@ -27,6 +28,7 @@ contract UrbanMoveTrips {
     event TripAccepted(uint tripId, address driver);
     event TripStarted(uint tripId);
     event PaymentReleased(uint tripId, address driver, uint amount);
+    event TripCancelled(uint tripId, address cancelledBy, uint refund, uint driverShare);
 
     modifier onlyCompany() {
         require(msg.sender == company, "Only UrbanMove can do this");
@@ -99,6 +101,25 @@ contract UrbanMoveTrips {
         trip.status = TripStatus.Finished;
         sendPayment(trip.driver, trip.fare);
         emit PaymentReleased(tripId, trip.driver, trip.fare);
+    }
+
+    function cancelTrip(uint tripId) public tripExists(tripId) {
+        Trip storage trip = trips[tripId];
+        require(msg.sender == trip.passenger || msg.sender == trip.driver, "Only the passenger or driver can cancel");
+        require(trip.status == TripStatus.Requested || trip.status == TripStatus.Accepted, "Trip can no longer be cancelled");
+
+        uint driverShare = 0;
+        if (msg.sender == trip.passenger && trip.status == TripStatus.Accepted) {
+            driverShare = (trip.fare * LATE_CANCEL_FEE) / 100;
+        }
+        uint refund = trip.fare - driverShare;
+
+        trip.status = TripStatus.Cancelled;
+        sendPayment(trip.passenger, refund);
+        if (driverShare > 0) {
+            sendPayment(trip.driver, driverShare);
+        }
+        emit TripCancelled(tripId, msg.sender, refund, driverShare);
     }
 
     function sendPayment(address to, uint amount) private {
