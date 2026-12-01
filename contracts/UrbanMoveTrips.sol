@@ -21,6 +21,9 @@ contract UrbanMoveTrips {
 
     mapping(uint => Trip) public trips;
     mapping(address => bool) public verifiedDrivers;
+    mapping(uint => bool) public tripRated;
+    mapping(address => uint) public ratingTotal;
+    mapping(address => uint) public ratingCount;
 
     event DriverVerified(address driver);
     event DriverSuspended(address driver);
@@ -29,6 +32,7 @@ contract UrbanMoveTrips {
     event TripStarted(uint tripId);
     event PaymentReleased(uint tripId, address driver, uint amount);
     event TripCancelled(uint tripId, address cancelledBy, uint refund, uint driverShare);
+    event DriverRated(uint tripId, address driver, uint stars);
 
     modifier onlyCompany() {
         require(msg.sender == company, "Only UrbanMove can do this");
@@ -120,6 +124,19 @@ contract UrbanMoveTrips {
             sendPayment(trip.driver, driverShare);
         }
         emit TripCancelled(tripId, msg.sender, refund, driverShare);
+    }
+
+    function rateDriver(uint tripId, uint stars) public tripExists(tripId) {
+        Trip storage trip = trips[tripId];
+        require(msg.sender == trip.passenger, "Only the passenger can rate");
+        require(trip.status == TripStatus.Finished, "Trip is not finished");
+        require(!tripRated[tripId], "Trip already rated");
+        require(stars >= 1 && stars <= 5, "Stars must be between 1 and 5");
+
+        tripRated[tripId] = true;
+        ratingTotal[trip.driver] += stars;
+        ratingCount[trip.driver]++;
+        emit DriverRated(tripId, trip.driver, stars);
     }
 
     function sendPayment(address to, uint amount) private {
